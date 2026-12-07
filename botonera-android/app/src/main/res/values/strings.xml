@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">Botonera</string>
+    <string name="add_button">Nuevo botón</string>
+    <string name="empty_state">No hay botones todavía.\nTocá + para crear uno y cargarle un MP3.</string>
+    <string name="dialog_new_title">Nuevo botón</string>
+    <string name="dialog_edit_title">Editar botón</string>
+    <string name="hint_name">Nombre del botón</string>
+    <string name="choose_mp3">Elegir MP3</string>
+    <string name="change_mp3">Cambiar MP3</string>
+    <string name="no_file">Ningún archivo seleccionado</string>
+    <string name="save">Guardar</string>
+    <string name="cancel">Cancelar</string>
+    <string name="edit">Editar</string>
+    <string name="delete">Eliminar</string>
+    <string name="stop_all">Detener todo</string>
+    <string name="confirm_delete">¿Eliminar el botón \"%1$s\"?</string>
+    <string name="error_name">Ingresá un nombre</string>
+    <string name="error_file">Elegí un archivo MP3</string>
+    <string name="error_copy">No se pudo cargar el audio</string>
+    <string name="error_play">No se pudo reproducir \"%1$s\"</string>
+    <string name="color">Color</string>
+    <string name="current_file">Se conserva el audio actual</string>
+</resources>
