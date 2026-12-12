@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Linterna Beat</string>
+    <string name="listener_label">Linterna Beat · detectar música</string>
+    <string name="tile_label">Linterna</string>
+</resources>

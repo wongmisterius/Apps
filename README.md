@@ -52,3 +52,8 @@ el QR que expone `npm run watch`.
 - Los valores de decaimiento/evolución están en `src/common/pet.js`
   (constantes `DECAY` y `STAGE_THRESHOLDS`) para ajustar fácilmente el
   balance del juego.
+
+---
+
+Otros proyectos en este repo:
+- [`LinternaBeat/`](LinternaBeat/README.md): app Android de linterna con modo música (estrobo al ritmo, detección de Spotify y BPM).
