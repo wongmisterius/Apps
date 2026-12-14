@@ -30,7 +30,6 @@ data class NowPlaying(
 sealed interface BpmLookupState {
     data object Idle : BpmLookupState
     data object Loading : BpmLookupState
-    data object NoApiKey : BpmLookupState
     data object NotFound : BpmLookupState
     data class Found(val bpm: Float, val source: String) : BpmLookupState
     data class Error(val message: String) : BpmLookupState
@@ -87,21 +86,16 @@ class NowPlayingRepository(
             engine.setSongBpm(it)
             return
         }
-        val apiKey = prefs.apiKey
-        if (apiKey.isBlank()) {
-            _lookup.value = BpmLookupState.NoApiKey
-            return
-        }
         _lookup.value = BpmLookupState.Loading
         val result = withContext(Dispatchers.IO) {
-            runCatching { BpmLookup.search(apiKey, np.title, np.artist) }
+            runCatching { BpmLookup.search(np.title, np.artist, prefs.apiKey) }
         }
         result.fold(
-            onSuccess = { bpm ->
-                if (bpm != null) {
-                    prefs.cacheBpm(np.key, bpm)
-                    _lookup.value = BpmLookupState.Found(bpm, "GetSongBPM")
-                    engine.setSongBpm(bpm)
+            onSuccess = { r ->
+                if (r != null) {
+                    prefs.cacheBpm(np.key, r.bpm)
+                    _lookup.value = BpmLookupState.Found(r.bpm, r.source)
+                    engine.setSongBpm(r.bpm)
                 } else {
                     _lookup.value = BpmLookupState.NotFound
                 }

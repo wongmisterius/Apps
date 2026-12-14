@@ -230,7 +230,6 @@ private fun NowPlayingCard(
                 when (lookup) {
                     is BpmLookupState.Found -> "BPM de la canción: ${fmtBpm(lookup.bpm)} (${lookup.source})"
                     BpmLookupState.Loading -> "Buscando BPM…"
-                    BpmLookupState.NoApiKey -> "BPM de la canción: sin API key (se detecta del audio)"
                     BpmLookupState.NotFound -> "BPM no encontrado en la base; se detecta del audio"
                     is BpmLookupState.Error -> "Error buscando BPM: ${lookup.message}"
                     BpmLookupState.Idle -> ""
@@ -422,8 +421,8 @@ private fun TuningCard(s: MusicSettings) {
 private fun ApiKeyCard() {
     val ctx = LocalContext.current
     var key by remember { mutableStateOf(AppGraph.prefs.apiKey) }
-    SectionCard(title = "BPM desde base de datos (opcional)") {
-        Text("Spotify ya no entrega el BPM a apps nuevas. Con una API key gratuita de GetSongBPM se busca el BPM de cada canción; si no, se detecta del audio.",
+    SectionCard(title = "GetSongBPM (respaldo opcional)") {
+        Text("El BPM de la canción se busca en ReccoBeats (sin key). Si no la encuentra y tienes una key de GetSongBPM, se usa como respaldo. Si nada la encuentra, se detecta del audio.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(

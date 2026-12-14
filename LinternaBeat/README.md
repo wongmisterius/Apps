@@ -29,12 +29,13 @@ afinada para techno / electrónica 4x4. Kotlin + Jetpack Compose, minSdk 26, tar
 - Pausa los destellos cuando Spotify se pausa.
 - BPM de la canción:
   - Spotify **retiró** `audio-features` (BPM) para apps nuevas en nov‑2024, así que no se usa su Web API.
-  - Opcional: API key gratuita de [GetSongBPM](https://getsongbpm.com/api) → busca el BPM por título/artista y lo usa como referencia (evita errores de doble/mitad de tempo).
+  - [ReccoBeats](https://reccobeats.com) (gratis, sin key): busca la canción por título/artista y obtiene su tempo. Se usa como referencia (evita errores de doble/mitad de tempo).
+  - Respaldo opcional: API key de [GetSongBPM](https://getsongbpm.com/api) si ReccoBeats no la encuentra.
   - Botón "Guardar BPM para esta canción": cachea el BPM detectado o tapeado; la próxima vez que suene se usa directo.
 
 ## Créditos
 
-Datos de BPM proporcionados por [GetSongBPM](https://getsongbpm.com).
+Datos de BPM proporcionados por [ReccoBeats](https://reccobeats.com) y [GetSongBPM](https://getsongbpm.com).
 
 ## Compilar
 
@@ -65,7 +66,7 @@ app/src/main/java/com/linternabeat/app/
   music/MusicEngine.kt      bucle de destellos (rejilla predictiva, drops, tap tempo)
   music/MusicService.kt     servicio foreground
   media/NowPlayingService   MediaSession (Spotify)
-  media/BpmLookup.kt        GetSongBPM
+  media/BpmLookup.kt        ReccoBeats + GetSongBPM
   torch/                    control del flash, patrones, tile
   ui/                       Compose
 ```
