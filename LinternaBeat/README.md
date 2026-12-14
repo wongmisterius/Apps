@@ -32,6 +32,10 @@ afinada para techno / electrónica 4x4. Kotlin + Jetpack Compose, minSdk 26, tar
   - Opcional: API key gratuita de [GetSongBPM](https://getsongbpm.com/api) → busca el BPM por título/artista y lo usa como referencia (evita errores de doble/mitad de tempo).
   - Botón "Guardar BPM para esta canción": cachea el BPM detectado o tapeado; la próxima vez que suene se usa directo.
 
+## Créditos
+
+Datos de BPM proporcionados por [GetSongBPM](https://getsongbpm.com).
+
 ## Compilar
 
 Requiere JDK 17+ y Android SDK (platform 35).
