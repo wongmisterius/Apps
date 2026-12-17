@@ -9,46 +9,84 @@ import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
 import android.service.notification.NotificationListenerService
+import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import com.linternabeat.app.AppGraph
 
 /**
- * Acceso a notificaciones = permiso para leer las MediaSession activas.
- * Prioriza Spotify; si no, cualquier reproductor que esté sonando.
+ * Solo existe para que el usuario conceda "acceso a notificaciones", que es lo que
+ * habilita leer las MediaSession. El seguimiento real lo hace [MediaSessionTracker],
+ * que funciona aunque el sistema no haya enlazado este servicio (p. ej. tras actualizar la app).
  */
 class NowPlayingService : NotificationListenerService() {
+    override fun onListenerConnected() {
+        AppGraph.sessions.start()
+    }
 
-    private var msm: MediaSessionManager? = null
-    private var controller: MediaController? = null
+    override fun onListenerDisconnected() {
+        // Pedir que el sistema vuelva a enlazarnos (MagicOS/EMUI a veces lo sueltan).
+        runCatching { requestRebind(component(this)) }
+    }
+
+    companion object {
+        fun component(context: Context) = ComponentName(context, NowPlayingService::class.java)
+
+        fun isEnabled(context: Context) =
+            NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+
+        /** Fuerza al sistema a reconectar el listener. */
+        fun rebind(context: Context) {
+            if (isEnabled(context)) runCatching { requestRebind(component(context)) }
+        }
+    }
+}
+
+/** Sigue la sesión multimedia activa (prioriza Spotify) y publica la canción actual. */
+class MediaSessionTracker(private val context: Context) {
     private val handler = Handler(Looper.getMainLooper())
+    private val msm = context.getSystemService(MediaSessionManager::class.java)
+    private var started = false
+    private var controller: MediaController? = null
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { pick(it) }
 
     private val callback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = publish()
-        override fun onPlaybackStateChanged(state: PlaybackState?) = publish()
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            // Si cambia el estado, otra app pudo empezar a sonar: re-evaluar.
+            pick(activeSessions())
+        }
         override fun onSessionDestroyed() = pick(activeSessions())
     }
 
-    override fun onListenerConnected() {
-        val m = getSystemService(MediaSessionManager::class.java)
-        msm = m
-        try {
-            m.addOnActiveSessionsChangedListener(sessionsListener, component(this), handler)
-            pick(activeSessions())
-        } catch (_: SecurityException) {
+    /** Idempotente. Se llama al abrir la app, al volver a ella y al conectar el listener. */
+    fun start() = handler.post {
+        if (!NowPlayingService.isEnabled(context)) {
+            stopInternal()
+            return@post
         }
+        if (!started) {
+            try {
+                msm.addOnActiveSessionsChangedListener(sessionsListener, NowPlayingService.component(context), handler)
+                started = true
+            } catch (e: SecurityException) {
+                Log.w("Sessions", "sin permiso todavía: ${e.message}")
+                return@post
+            }
+        }
+        pick(activeSessions())
     }
 
-    override fun onListenerDisconnected() {
-        msm?.removeOnActiveSessionsChangedListener(sessionsListener)
+    private fun stopInternal() {
+        if (started) runCatching { msm.removeOnActiveSessionsChangedListener(sessionsListener) }
+        started = false
         controller?.unregisterCallback(callback)
         controller = null
         AppGraph.nowPlaying.publish(null)
     }
 
     private fun activeSessions(): List<MediaController> =
-        try { msm?.getActiveSessions(component(this)).orEmpty() } catch (_: SecurityException) { emptyList() }
+        try { msm.getActiveSessions(NowPlayingService.component(context)) } catch (_: SecurityException) { emptyList() }
 
     private fun pick(list: List<MediaController>?) {
         val l = list.orEmpty()
@@ -65,11 +103,7 @@ class NowPlayingService : NotificationListenerService() {
     }
 
     private fun publish() {
-        val c = controller
-        if (c == null) {
-            AppGraph.nowPlaying.publish(null)
-            return
-        }
+        val c = controller ?: return AppGraph.nowPlaying.publish(null)
         val md = c.metadata
         AppGraph.nowPlaying.publish(
             NowPlaying(
@@ -87,11 +121,4 @@ class NowPlayingService : NotificationListenerService() {
     }
 
     private fun MediaController.isPlaying() = playbackState?.state == PlaybackState.STATE_PLAYING
-
-    companion object {
-        fun component(context: Context) = ComponentName(context, NowPlayingService::class.java)
-
-        fun isEnabled(context: Context) =
-            NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
-    }
 }

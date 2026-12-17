@@ -99,7 +99,12 @@ fun MusicScreen(modifier: Modifier) {
     val lookup by AppGraph.nowPlaying.lookup.collectAsStateWithLifecycle()
 
     var listenerEnabled by remember { mutableStateOf(NowPlayingService.isEnabled(ctx)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { listenerEnabled = NowPlayingService.isEnabled(ctx) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        listenerEnabled = NowPlayingService.isEnabled(ctx)
+        // Reconectar la detección cada vez que se vuelve a la app.
+        AppGraph.sessions.start()
+        NowPlayingService.rebind(ctx)
+    }
 
     val projectionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK && r.data != null) {
@@ -203,6 +208,12 @@ private fun NowPlayingCard(
         if (np == null) {
             Text("Nada sonando. Abre Spotify y dale play.", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("¿Spotify suena y no aparece? Desactiva y vuelve a activar el acceso a notificaciones.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row {
+                TextButton(onClick = { AppGraph.sessions.start() }) { Text("Buscar de nuevo") }
+                TextButton(onClick = onEnable) { Text("Ajustes") }
+            }
             return@SectionCard
         }
         Row(verticalAlignment = Alignment.CenterVertically) {

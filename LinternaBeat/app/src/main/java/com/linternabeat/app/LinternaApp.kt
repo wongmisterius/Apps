@@ -2,7 +2,9 @@ package com.linternabeat.app
 
 import android.app.Application
 import com.linternabeat.app.data.Prefs
+import com.linternabeat.app.media.MediaSessionTracker
 import com.linternabeat.app.media.NowPlayingRepository
+import com.linternabeat.app.media.NowPlayingService
 import com.linternabeat.app.music.MusicEngine
 import com.linternabeat.app.torch.PatternPlayer
 import com.linternabeat.app.torch.TorchController
@@ -14,6 +16,8 @@ class LinternaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppGraph.init(this)
+        AppGraph.sessions.start()
+        NowPlayingService.rebind(this)
     }
 }
 
@@ -25,6 +29,7 @@ object AppGraph {
     lateinit var pattern: PatternPlayer; private set
     lateinit var music: MusicEngine; private set
     lateinit var nowPlaying: NowPlayingRepository; private set
+    lateinit var sessions: MediaSessionTracker; private set
 
     fun init(app: Application) {
         prefs = Prefs(app)
@@ -32,5 +37,6 @@ object AppGraph {
         pattern = PatternPlayer(torch, prefs, scope)
         music = MusicEngine(torch, prefs)
         nowPlaying = NowPlayingRepository(prefs, music, scope)
+        sessions = MediaSessionTracker(app)
     }
 }
