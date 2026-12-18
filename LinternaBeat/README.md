@@ -24,6 +24,13 @@ afinada para techno / electrónica 4x4. Kotlin + Jetpack Compose, minSdk 26, tar
 - Intensidad del flash según la fuerza del golpe; pantalla que parpadea con colores.
 - Servicio en primer plano: sigue funcionando con la pantalla apagada.
 
+**Mapas de flashes (por canción)**
+- Con el modo música activo, cada escucha de una canción se graba como un *intento*: golpes detectados + energía, ubicados en la posición de la canción que reporta el reproductor.
+- Los intentos se alinean entre sí (corrige diferencias de latencia), y un golpe se confirma si aparece en ≥2 intentos. Se ajusta una rejilla de BPM por regresión.
+- Confiabilidad = cobertura (≥85% de la canción con ≥2 intentos) + coincidencia entre intentos (≥75%). Normalmente bastan 2–3 escuchas completas sin adelantar.
+- Con un mapa confiable los destellos salen del mapa + posición de reproducción (sin detección, sin retraso, anticipa drops) y se deja de grabar.
+- Lista de mapas guardados con opción de borrar/rehacer. Archivos JSON en el almacenamiento interno de la app.
+
 **Spotify**
 - Lee la canción, artista, carátula y estado (play/pausa) vía `MediaSession` (requiere *acceso a notificaciones*). Prioriza Spotify sobre otros reproductores.
 - Pausa los destellos cuando Spotify se pausa.
@@ -63,7 +70,8 @@ El release se firma con la clave debug para instalarlo directo; cambiar `signing
 app/src/main/java/com/linternabeat/app/
   audio/BeatDetector.kt     onsets + BPM + fase (JVM puro, testeado)
   audio/AudioInputs.kt      Mic / Visualizer / PlaybackCapture + FFT por ventana
-  music/MusicEngine.kt      bucle de destellos (rejilla predictiva, drops, tap tempo)
+  music/MusicEngine.kt      bucle de destellos (rejilla predictiva, drops, tap tempo, reproducción de mapas)
+  map/                      grabación de intentos, consolidación (MapBuilder), almacenamiento
   music/MusicService.kt     servicio foreground
   media/NowPlayingService   MediaSession (Spotify)
   media/BpmLookup.kt        ReccoBeats + GetSongBPM

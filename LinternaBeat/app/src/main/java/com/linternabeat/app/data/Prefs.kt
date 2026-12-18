@@ -24,6 +24,8 @@ class Prefs(context: Context) {
             pauseWithPlayer = sp.getBoolean("m_pause", d.pauseWithPlayer),
             useSongBpm = sp.getBoolean("m_songbpm", d.useSongBpm),
             dynamicBrightness = sp.getBoolean("m_dyn", d.dynamicBrightness),
+            useMaps = sp.getBoolean("m_usemaps", d.useMaps),
+            recordMaps = sp.getBoolean("m_recmaps", d.recordMaps),
         )
     }
 
@@ -41,6 +43,8 @@ class Prefs(context: Context) {
             .putBoolean("m_pause", s.pauseWithPlayer)
             .putBoolean("m_songbpm", s.useSongBpm)
             .putBoolean("m_dyn", s.dynamicBrightness)
+            .putBoolean("m_usemaps", s.useMaps)
+            .putBoolean("m_recmaps", s.recordMaps)
             .apply()
     }
 

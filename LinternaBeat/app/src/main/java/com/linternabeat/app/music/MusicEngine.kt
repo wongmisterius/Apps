@@ -3,6 +3,10 @@ package com.linternabeat.app.music
 import com.linternabeat.app.audio.AudioInput
 import com.linternabeat.app.audio.BeatDetector
 import com.linternabeat.app.data.Prefs
+import com.linternabeat.app.map.FlashMap
+import com.linternabeat.app.map.MapRecorder
+import com.linternabeat.app.map.SongClock
+import com.linternabeat.app.map.TrackMeta
 import com.linternabeat.app.torch.TorchController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,6 +45,10 @@ data class MusicSettings(
     val pauseWithPlayer: Boolean = true,
     val useSongBpm: Boolean = true,
     val dynamicBrightness: Boolean = true,
+    /** Destellar desde el mapa guardado cuando es confiable. */
+    val useMaps: Boolean = true,
+    /** Grabar intentos de mapeo mientras suena la canción. */
+    val recordMaps: Boolean = true,
 )
 
 data class MusicState(
@@ -55,6 +63,8 @@ data class MusicState(
     val drop: Boolean = false,
     val breakdown: Boolean = false,
     val paused: Boolean = false,
+    val usingMap: Boolean = false,
+    val recording: Boolean = false,
     val error: String? = null,
 )
 
@@ -79,9 +89,28 @@ class MusicEngine(private val torch: TorchController, private val prefs: Prefs) 
     private var thread: Thread? = null
     private val taps = ArrayDeque<Long>()
 
+    /** Grabador de intentos de mapeo (lo asigna MapManager). */
+    @Volatile var recorder: MapRecorder? = null
+    @Volatile private var songClock: SongClock? = null
+    @Volatile private var trackKey: String? = null
+    @Volatile private var map: FlashMap? = null
+
     init {
         apply(_settings.value)
-        detector.onOnset = { _, s -> pendingStrength = s }
+        detector.onOnset = { t, s ->
+            pendingStrength = s
+            recorder?.onOnset(t, s)
+        }
+    }
+
+    fun setTrack(meta: TrackMeta?, clock: SongClock?) {
+        trackKey = meta?.key
+        songClock = clock
+        recorder?.setTrack(meta, clock)
+    }
+
+    fun setMap(key: String?, m: FlashMap?) {
+        if (key == null || key == trackKey) map = m
     }
 
     fun update(transform: (MusicSettings) -> MusicSettings) {
@@ -133,6 +162,7 @@ class MusicEngine(private val torch: TorchController, private val prefs: Prefs) 
 
     @Synchronized
     fun stop() {
+        recorder?.finish()
         running = false
         input?.stop()
         input = null
@@ -180,10 +210,15 @@ class MusicEngine(private val torch: TorchController, private val prefs: Prefs) 
         var offAt = 0L
         var lastFire = 0L
         var lastUi = 0L
+        var lastRec = 0L
         var beats = 0L
         var dropUntil = 0L
         var breakdownSince = 0L
         var inBreakdown = false
+        // Reproducción desde mapa
+        var mapRef: FlashMap? = null
+        var mapIdx = 0
+        var lastLook = -1.0
 
         while (running) {
             val now = System.nanoTime()
@@ -194,9 +229,46 @@ class MusicEngine(private val torch: TorchController, private val prefs: Prefs) 
                 _flash.value = false
             }
 
+            val clock = songClock
+            val m = map?.takeIf { s.useMaps && it.reliable }
+            val usingMap = m != null && clock != null && clock.playing
             val forced = detector.forcedBpm > 0f
-            val tempo = detector.tempo?.takeIf { forced || it.confidence >= 0.25f }
-            val ratio = detector.energyRatio
+            val liveStrength = pendingStrength
+            pendingStrength = -1f
+
+            val tempo: BeatDetector.Tempo?
+            val ratio: Float
+            var strength = -1f
+            if (usingMap) {
+                // Todo sale del mapa + posición de la canción; no hace falta detectar.
+                val pos = clock!!.posAt(now)
+                val look = pos + s.latencyMs
+                ratio = m!!.energyAt(look)
+                tempo = if (m.bpm > 0f && m.gridFit >= 0.5f) {
+                    val periodMs = 60000.0 / m.bpm
+                    BeatDetector.Tempo(
+                        m.bpm, 1f,
+                        anchorNanos = now - ((pos - m.beatOffsetMs) * 1e6).toLong(),
+                        periodNanos = (periodMs * 1e6).toLong(),
+                    )
+                } else null
+                if (m !== mapRef || look < lastLook - 100 || look - lastLook > 1000) {
+                    mapRef = m
+                    mapIdx = m.lowerBound(look)
+                } else {
+                    while (mapIdx < m.onsetMs.size && m.onsetMs[mapIdx] <= look) {
+                        if (look - m.onsetMs[mapIdx] < 80) strength = m.strength[mapIdx]
+                        mapIdx++
+                    }
+                }
+                lastLook = look
+            } else {
+                mapRef = null
+                lastLook = -1.0
+                tempo = detector.tempo?.takeIf { forced || it.confidence >= 0.25f }
+                ratio = detector.energyRatio
+                strength = liveStrength
+            }
 
             // Breakdown (sin bombo) -> Drop (vuelve el bombo tras >2.5 s): estrobo 8 beats.
             if (ratio < 0.4f) {
@@ -209,8 +281,6 @@ class MusicEngine(private val torch: TorchController, private val prefs: Prefs) 
             }
 
             val paused = s.pauseWithPlayer && playerPaused
-            val strength = pendingStrength
-            pendingStrength = -1f
             var fire = -1f
             var interval = 150_000_000L
 
@@ -250,24 +320,37 @@ class MusicEngine(private val torch: TorchController, private val prefs: Prefs) 
                 _flash.value = true
             }
 
+            // Grabación de intentos (solo mientras el mapa no sea confiable).
+            val rec = recorder
+            if (rec != null && now - lastRec > 100_000_000L) {
+                lastRec = now
+                rec.enabled = s.recordMaps && map?.reliable != true
+                val t = detector.tempo
+                rec.tick(now, detector.energyRatio, t?.bpm ?: 0f, if (forced) 0f else t?.confidence ?: 0f)
+            }
+
             if (now - lastUi > 100_000_000L) {
                 lastUi = now
-                val t = detector.tempo
+                val t = if (usingMap) tempo else detector.tempo
                 _state.update {
                     it.copy(
                         bpm = t?.bpm ?: 0f,
-                        confidence = if (forced) 1f else t?.confidence ?: 0f,
+                        confidence = if (forced || usingMap) 1f else t?.confidence ?: 0f,
                         energy = ratio,
                         beats = beats,
                         drop = now < dropUntil,
                         breakdown = inBreakdown,
                         paused = paused,
+                        usingMap = usingMap,
+                        recording = rec?.isRecording == true,
                     )
                 }
             }
             LockSupport.parkNanos(1_000_000L)
         }
+        recorder?.finish()
         if (on) torch.set(false)
         _flash.value = false
+        _state.update { it.copy(usingMap = false, recording = false) }
     }
 }

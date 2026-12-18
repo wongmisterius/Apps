@@ -8,10 +8,12 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import com.linternabeat.app.AppGraph
+import com.linternabeat.app.map.SongClock
 
 /**
  * Solo existe para que el usuario conceda "acceso a notificaciones", que es lo que
@@ -116,8 +118,18 @@ class MediaSessionTracker(private val context: Context) {
                 isPlaying = c.isPlaying(),
                 art = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                     ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART),
+                clock = clockOf(c),
             )
         )
+    }
+
+    private fun clockOf(c: MediaController): SongClock? {
+        val ps = c.playbackState ?: return null
+        if (ps.position < 0 || ps.lastPositionUpdateTime <= 0) return null
+        val playing = ps.state == PlaybackState.STATE_PLAYING
+        val sinceMs = SystemClock.elapsedRealtime() - ps.lastPositionUpdateTime
+        val speed = if (playing && ps.playbackSpeed <= 0f) 1f else ps.playbackSpeed
+        return SongClock(ps.position, System.nanoTime() - sinceMs * 1_000_000L, speed, playing)
     }
 
     private fun MediaController.isPlaying() = playbackState?.state == PlaybackState.STATE_PLAYING

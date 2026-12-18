@@ -2,6 +2,7 @@ package com.linternabeat.app.media
 
 import android.graphics.Bitmap
 import com.linternabeat.app.data.Prefs
+import com.linternabeat.app.map.SongClock
 import com.linternabeat.app.music.MusicEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +23,7 @@ data class NowPlaying(
     val durationMs: Long,
     val isPlaying: Boolean,
     val art: Bitmap?,
+    val clock: SongClock? = null,
 ) {
     val isSpotify get() = packageName == SPOTIFY_PACKAGE
     val key get() = "${artist.trim()}|${title.trim()}".lowercase()
@@ -48,11 +50,15 @@ class NowPlayingRepository(
     val lookup: StateFlow<BpmLookupState> = _lookup.asStateFlow()
 
     private var lastKey: String? = null
+
+    /** Se notifica en cada cambio (canción, play/pausa, posición). */
+    var onUpdate: ((NowPlaying?) -> Unit)? = null
     private var job: Job? = null
 
     fun publish(np: NowPlaying?) {
         _nowPlaying.value = np
         engine.playerPaused = np != null && !np.isPlaying
+        onUpdate?.invoke(np)
         val key = np?.key
         if (key != lastKey) {
             lastKey = key

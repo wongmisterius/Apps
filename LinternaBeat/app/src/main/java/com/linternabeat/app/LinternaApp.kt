@@ -2,6 +2,8 @@ package com.linternabeat.app
 
 import android.app.Application
 import com.linternabeat.app.data.Prefs
+import com.linternabeat.app.map.MapManager
+import com.linternabeat.app.map.MapStore
 import com.linternabeat.app.media.MediaSessionTracker
 import com.linternabeat.app.media.NowPlayingRepository
 import com.linternabeat.app.media.NowPlayingService
@@ -30,6 +32,7 @@ object AppGraph {
     lateinit var music: MusicEngine; private set
     lateinit var nowPlaying: NowPlayingRepository; private set
     lateinit var sessions: MediaSessionTracker; private set
+    lateinit var maps: MapManager; private set
 
     fun init(app: Application) {
         prefs = Prefs(app)
@@ -38,5 +41,7 @@ object AppGraph {
         music = MusicEngine(torch, prefs)
         nowPlaying = NowPlayingRepository(prefs, music, scope)
         sessions = MediaSessionTracker(app)
+        maps = MapManager(MapStore(app), music, scope)
+        nowPlaying.onUpdate = { maps.onTrack(it) }
     }
 }

@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
@@ -44,6 +45,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -78,6 +80,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.linternabeat.app.AppGraph
 import com.linternabeat.app.audio.BeatDetector
+import com.linternabeat.app.map.MapSummary
+import com.linternabeat.app.map.MapUiState
 import com.linternabeat.app.media.BpmLookupState
 import com.linternabeat.app.media.NowPlaying
 import com.linternabeat.app.media.NowPlayingService
@@ -97,6 +101,8 @@ fun MusicScreen(modifier: Modifier) {
     val flash by engine.flash.collectAsStateWithLifecycle()
     val np by AppGraph.nowPlaying.nowPlaying.collectAsStateWithLifecycle()
     val lookup by AppGraph.nowPlaying.lookup.collectAsStateWithLifecycle()
+    val mapUi by AppGraph.maps.current.collectAsStateWithLifecycle()
+    val library by AppGraph.maps.library.collectAsStateWithLifecycle()
 
     var listenerEnabled by remember { mutableStateOf(NowPlayingService.isEnabled(ctx)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -162,6 +168,8 @@ fun MusicScreen(modifier: Modifier) {
                 onRetry = { AppGraph.nowPlaying.refreshLookup() },
                 onSave = { AppGraph.nowPlaying.saveBpmForCurrent(it) },
             )
+
+            MapCard(np, mapUi, st, s, library)
 
             BpmPanel(st, s, flash, beatColor)
 
@@ -277,6 +285,7 @@ private fun BpmPanel(st: MusicState, s: MusicSettings, flash: Boolean, beatColor
                 Text(
                     when {
                         st.manualBpm > 0f -> "BPM manual (tap)"
+                        st.usingMap -> "BPM del mapa guardado"
                         !st.running -> "BPM detectado"
                         st.confidence < 0.25f -> "Escuchando… (modo reactivo)"
                         else -> "BPM detectado · confianza ${(st.confidence * 100).roundToInt()}%"
@@ -299,6 +308,8 @@ private fun BpmPanel(st: MusicState, s: MusicSettings, flash: Boolean, beatColor
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AssistChip(onClick = {}, label = { Text("${st.beats} destellos") })
+                if (st.usingMap) AssistChip(onClick = {}, label = { Text("Desde mapa") })
+                if (st.recording) AssistChip(onClick = {}, label = { Text("● Grabando intento") })
                 if (st.drop) AssistChip(onClick = {}, label = { Text("DROP · estrobo") })
                 if (st.breakdown && s.mode == SyncMode.AUTO) AssistChip(onClick = {}, label = { Text("Breakdown") })
                 if (st.paused) AssistChip(onClick = {}, label = { Text("Reproductor en pausa") })
@@ -449,6 +460,79 @@ private fun ApiKeyCard() {
             TextButton(onClick = {
                 ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://getsongbpm.com/api")))
             }) { Text("Obtener key · getsongbpm.com") }
+        }
+    }
+}
+
+@Composable
+private fun MapCard(np: NowPlaying?, ui: MapUiState, st: MusicState, s: MusicSettings, library: List<MapSummary>) {
+    val engine = AppGraph.music
+    val maps = AppGraph.maps
+    var showLibrary by remember { mutableStateOf(false) }
+    SectionCard(title = "Mapa de flashes") {
+        when {
+            np == null -> Text("Reproduce una canción para mapearla.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ui.reliable -> {
+                Text("✓ Mapa confiable · ${fmtBpm(ui.bpm)} BPM · ${ui.hits} golpes · ${ui.passes} intentos",
+                    fontWeight = FontWeight.Bold, color = Neon)
+                Text(
+                    if (st.usingMap) "Destellando desde el mapa: no se detecta en tiempo real."
+                    else "Se usará al reproducir esta canción con el modo música activo.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            ui.passes == 0 -> Text(
+                "Sin mapa todavía. Con el modo música activo cada escucha se graba como un intento; " +
+                    "al combinar 2–3 escuchas completas se obtiene un mapa confiable.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            else -> {
+                Text("Mapeando · intento ${ui.passes} · confiabilidad ${(ui.score * 100).roundToInt()}%",
+                    fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { ui.score },
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                    color = Magenta,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (ui.passes < 2) "Falta al menos otra escucha para comparar intentos."
+                    else "Cobertura ${(ui.coverage * 100).roundToInt()}% · coincidencia ${(ui.agreement * 100).roundToInt()}%. " +
+                        "Escucha la canción completa sin adelantar.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (np != null && st.recording) {
+            Text("● Grabando intento…", color = Magenta, style = MaterialTheme.typography.labelMedium)
+        }
+        if (ui.passes > 0) {
+            TextButton(onClick = { maps.deleteCurrent() }) { Text("Borrar mapa de esta canción") }
+        }
+        SwitchRow("Usar mapas guardados", s.useMaps, { v -> engine.update { it.copy(useMaps = v) } })
+        SwitchRow("Grabar intentos automáticamente", s.recordMaps, { v -> engine.update { it.copy(recordMaps = v) } },
+            hint = "Deja de grabar cuando el mapa es confiable")
+        TextButton(onClick = { showLibrary = !showLibrary; if (showLibrary) maps.refreshLibrary() }) {
+            Text(if (showLibrary) "Ocultar mapas guardados" else "Mapas guardados (${library.size})")
+        }
+        if (showLibrary) {
+            if (library.isEmpty()) Text("Ninguno todavía.", style = MaterialTheme.typography.bodySmall)
+            library.forEach { m ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(m.title.ifBlank { "—" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "${m.artist} · " + (if (m.reliable) "✓ ${fmtBpm(m.bpm)} BPM" else "${(m.score * 100).roundToInt()}%") +
+                                " · ${m.passes} intentos",
+                            style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = if (m.reliable) Neon else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = { maps.delete(m.key) }) { Icon(Icons.Filled.Delete, "Borrar") }
+                }
+            }
         }
     }
 }
