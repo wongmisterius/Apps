@@ -11,6 +11,7 @@ data class MapEntry(val meta: TrackMeta, val passes: List<MapPass>, val map: Fla
 data class MapSummary(
     val key: String, val title: String, val artist: String,
     val passes: Int, val score: Float, val reliable: Boolean, val bpm: Float,
+    val fromFile: Boolean = false,
 )
 
 /** Mapas en archivos JSON (filesDir/maps). Se guardan los intentos crudos y el mapa se recalcula. */
@@ -32,8 +33,12 @@ class MapStore(context: Context) {
 
     @Synchronized
     fun addPass(meta: TrackMeta, pass: MapPass): MapEntry {
-        val old = load(meta.key)
-        val passes = ((old?.passes ?: emptyList()) + pass).takeLast(MAX_PASSES)
+        val old = load(meta.key)?.passes ?: emptyList()
+        // Un análisis de archivo reemplaza al anterior; los intentos en vivo se acumulan.
+        val file = if (pass.fromFile) pass else old.firstOrNull { it.fromFile }
+        val live = (old.filter { !it.fromFile } + listOfNotNull(pass.takeIf { !it.fromFile }))
+            .takeLast(if (file != null) MAX_PASSES - 1 else MAX_PASSES)
+        val passes = listOfNotNull(file) + live
         val entry = MapEntry(meta, passes, MapBuilder.build(passes, meta.durationMs.toInt()))
         save(entry)
         return entry
@@ -51,7 +56,7 @@ class MapStore(context: Context) {
         .onEach { cache[it.meta.key] = it }
         .map { e ->
             MapSummary(e.meta.key, e.meta.title, e.meta.artist, e.passes.size,
-                e.map?.score ?: 0f, e.map?.reliable == true, e.map?.bpm ?: 0f)
+                e.map?.score ?: 0f, e.map?.reliable == true, e.map?.bpm ?: 0f, e.map?.fromFile == true)
         }
         .sortedWith(compareByDescending<MapSummary> { it.reliable }.thenBy { it.title.lowercase() })
 
@@ -65,6 +70,7 @@ class MapStore(context: Context) {
                 e.passes.forEach { p ->
                     put(JSONObject()
                         .put("s", p.startMs).put("e", p.endMs).put("bpm", p.bpm.toDouble()).put("t", p.createdAt)
+                        .put("f", p.fromFile)
                         .put("on", ints(p.onsetMs)).put("st", floats(p.strength))
                         .put("ep", ints(p.energyMs)).put("ev", floats(p.energy)))
                 }
@@ -85,6 +91,7 @@ class MapStore(context: Context) {
                 toInts(p.getJSONArray("on")), toFloats(p.getJSONArray("st")),
                 toInts(p.getJSONArray("ep")), toFloats(p.getJSONArray("ev")),
                 p.optDouble("bpm", 0.0).toFloat(), p.optLong("t"),
+                p.optBoolean("f", false),
             )
         }
         return MapEntry(meta, passes, MapBuilder.build(passes, meta.durationMs.toInt()))

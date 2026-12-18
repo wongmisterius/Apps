@@ -62,3 +62,40 @@ class MapBuilderTest {
         assertTrue("shift=$d", abs(d + 120) <= 8)
     }
 }
+
+class FileMapTest {
+    private val period = 60000.0 / 128
+    private val truth = generateSequence(230.0) { it + period }.takeWhile { it < 180_000 }.map { it.toInt() }.toList()
+
+    private fun pass(shift: Int, fromFile: Boolean, start: Int = 0, end: Int = 180_000, seed: Int = 1): MapPass {
+        val r = kotlin.random.Random(seed)
+        val on = truth.filter { it in start..end }.filter { fromFile || r.nextFloat() > 0.1f }
+            .map { it + shift + if (fromFile) 0 else r.nextInt(-10, 11) }.toIntArray()
+        return MapPass(start, end, on, FloatArray(on.size) { 0.8f }, IntArray(0), FloatArray(0), 128f, 0L, fromFile)
+    }
+
+    @Test
+    fun fileAloneIsReliableButNeedsAlignment() {
+        val m = MapBuilder.build(listOf(pass(0, true)), 180_000)!!
+        assertTrue(m.reliable && m.fromFile && m.needsAlignment)
+        assertEquals(128.0, m.bpm.toDouble(), 0.01)
+    }
+
+    @Test
+    fun liveListeningAlignsFile() {
+        // En vivo los golpes llegan 150 ms después (Bluetooth): el mapa debe desplazarse +150.
+        val m = MapBuilder.build(listOf(pass(0, true), pass(150, false, 20_000, 80_000)), 180_000)!!
+        assertFalse(m.needsAlignment)
+        assertFalse(m.fileMismatch)
+        val d = m.onsetMs[0] - truth[0]
+        assertTrue("desplazamiento=$d", abs(d - 150) <= 8)
+    }
+
+    @Test
+    fun otherVersionIsFlagged() {
+        val other = MapPass(0, 60_000, IntArray(120) { 300 + it * 497 }, FloatArray(120) { 0.8f },
+            IntArray(0), FloatArray(0), 120.7f, 0L)
+        val m = MapBuilder.build(listOf(pass(0, true), other), 180_000)!!
+        assertTrue(m.fileMismatch)
+    }
+}

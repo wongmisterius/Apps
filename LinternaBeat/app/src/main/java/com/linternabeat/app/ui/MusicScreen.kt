@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
@@ -80,6 +81,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.linternabeat.app.AppGraph
 import com.linternabeat.app.audio.BeatDetector
+import com.linternabeat.app.map.FileAnalysis
 import com.linternabeat.app.map.MapSummary
 import com.linternabeat.app.map.MapUiState
 import com.linternabeat.app.media.BpmLookupState
@@ -103,6 +105,7 @@ fun MusicScreen(modifier: Modifier) {
     val lookup by AppGraph.nowPlaying.lookup.collectAsStateWithLifecycle()
     val mapUi by AppGraph.maps.current.collectAsStateWithLifecycle()
     val library by AppGraph.maps.library.collectAsStateWithLifecycle()
+    val fileState by AppGraph.maps.fileAnalysis.collectAsStateWithLifecycle()
 
     var listenerEnabled by remember { mutableStateOf(NowPlayingService.isEnabled(ctx)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -169,7 +172,7 @@ fun MusicScreen(modifier: Modifier) {
                 onSave = { AppGraph.nowPlaying.saveBpmForCurrent(it) },
             )
 
-            MapCard(np, mapUi, st, s, library)
+            MapCard(np, mapUi, st, s, library, fileState)
 
             BpmPanel(st, s, flash, beatColor)
 
@@ -465,17 +468,35 @@ private fun ApiKeyCard() {
 }
 
 @Composable
-private fun MapCard(np: NowPlaying?, ui: MapUiState, st: MusicState, s: MusicSettings, library: List<MapSummary>) {
+private fun MapCard(
+    np: NowPlaying?, ui: MapUiState, st: MusicState, s: MusicSettings,
+    library: List<MapSummary>, fileState: FileAnalysis,
+) {
+    val ctx = LocalContext.current
     val engine = AppGraph.music
     val maps = AppGraph.maps
     var showLibrary by remember { mutableStateOf(false) }
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) maps.analyzeFile(ctx, uri)
+    }
     SectionCard(title = "Mapa de flashes") {
         when {
             np == null -> Text("Reproduce una canción para mapearla.", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             ui.reliable -> {
-                Text("✓ Mapa confiable · ${fmtBpm(ui.bpm)} BPM · ${ui.hits} golpes · ${ui.passes} intentos",
-                    fontWeight = FontWeight.Bold, color = Neon)
+                Text(
+                    "✓ Mapa confiable · ${fmtBpm(ui.bpm)} BPM · ${ui.hits} golpes · " +
+                        if (ui.fromFile) "desde archivo" else "${ui.passes} intentos",
+                    fontWeight = FontWeight.Bold, color = Neon,
+                )
+                if (ui.needsAlignment) Text(
+                    "Escúchala una vez con el modo música para ajustar el desfase entre el archivo y Spotify.",
+                    style = MaterialTheme.typography.bodySmall, color = Magenta,
+                )
+                if (ui.fileMismatch) Text(
+                    "⚠ Lo que suena en Spotify no coincide con el archivo. ¿Es otra versión (edit/extended)?",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                )
                 Text(
                     if (st.usingMap) "Destellando desde el mapa: no se detecta en tiempo real."
                     else "Se usará al reproducir esta canción con el modo música activo.",
@@ -508,6 +529,37 @@ private fun MapCard(np: NowPlaying?, ui: MapUiState, st: MusicState, s: MusicSet
         if (np != null && st.recording) {
             Text("● Grabando intento…", color = Magenta, style = MaterialTheme.typography.labelMedium)
         }
+        Spacer(Modifier.height(8.dp))
+        val running = fileState is FileAnalysis.Running
+        FilledTonalButton(
+            onClick = { pickFile.launch(arrayOf("audio/*")) },
+            enabled = np != null && !running,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Filled.AudioFile, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Mapear desde archivo")
+        }
+        Text(
+            if (np == null) "Reproduce la canción en Spotify y luego elige su archivo (MP3, WAV, FLAC…)."
+            else "Elige el archivo de \"${np.title}\" (misma versión que en Spotify). El mapa queda listo al instante.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        when (fileState) {
+            is FileAnalysis.Running -> {
+                Spacer(Modifier.height(6.dp))
+                Text("Analizando archivo… ${(fileState.progress * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium)
+                LinearProgressIndicator(
+                    progress = { fileState.progress },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                )
+            }
+            is FileAnalysis.Done -> Text(fileState.message, style = MaterialTheme.typography.bodySmall,
+                color = if (fileState.warning) MaterialTheme.colorScheme.error else Neon)
+            is FileAnalysis.Failed -> Text(fileState.message, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error)
+            FileAnalysis.Idle -> {}
+        }
         if (ui.passes > 0) {
             TextButton(onClick = { maps.deleteCurrent() }) { Text("Borrar mapa de esta canción") }
         }
@@ -525,7 +577,7 @@ private fun MapCard(np: NowPlaying?, ui: MapUiState, st: MusicState, s: MusicSet
                         Text(m.title.ifBlank { "—" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             "${m.artist} · " + (if (m.reliable) "✓ ${fmtBpm(m.bpm)} BPM" else "${(m.score * 100).roundToInt()}%") +
-                                " · ${m.passes} intentos",
+                                if (m.fromFile) " · archivo" else " · ${m.passes} intentos",
                             style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = if (m.reliable) Neon else MaterialTheme.colorScheme.onSurfaceVariant,
                         )

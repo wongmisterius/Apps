@@ -324,7 +324,7 @@ class MusicEngine(private val torch: TorchController, private val prefs: Prefs) 
             val rec = recorder
             if (rec != null && now - lastRec > 100_000_000L) {
                 lastRec = now
-                rec.enabled = s.recordMaps && map?.reliable != true
+                rec.enabled = s.recordMaps && (map?.reliable != true || map?.needsAlignment == true)
                 val t = detector.tempo
                 rec.tick(now, detector.energyRatio, t?.bpm ?: 0f, if (forced) 0f else t?.confidence ?: 0f)
             }

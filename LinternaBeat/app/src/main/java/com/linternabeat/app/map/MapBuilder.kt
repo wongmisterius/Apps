@@ -18,6 +18,8 @@ class MapPass(
     val energy: FloatArray,
     val bpm: Float,
     val createdAt: Long,
+    /** true = analizado desde un archivo de audio (completo y exacto). */
+    val fromFile: Boolean = false,
 ) {
     val lengthMs get() = endMs - startMs
 
@@ -25,7 +27,7 @@ class MapPass(
         startMs + d, endMs + d,
         IntArray(onsetMs.size) { onsetMs[it] + d }, strength,
         IntArray(energyMs.size) { energyMs[it] + d }, energy,
-        bpm, createdAt,
+        bpm, createdAt, fromFile,
     )
 }
 
@@ -46,6 +48,11 @@ class FlashMap(
     val reliable: Boolean,
     /** 0..1, 1 = confiable. */
     val score: Float,
+    val fromFile: Boolean = false,
+    /** Mapa de archivo aún sin escuchar en Spotify para medir el desfase. */
+    val needsAlignment: Boolean = false,
+    /** La escucha en Spotify no coincide con el archivo (¿otra versión de la canción?). */
+    val fileMismatch: Boolean = false,
 ) {
     fun energyAt(posMs: Double): Float {
         if (energy.isEmpty()) return 1f
@@ -84,6 +91,9 @@ object MapBuilder {
     fun build(passes: List<MapPass>, durationMs: Int): FlashMap? {
         val valid = passes.filter { it.onsetMs.isNotEmpty() && it.lengthMs > 0 }
         if (valid.isEmpty()) return null
+        valid.filter { it.fromFile }.maxByOrNull { it.lengthMs }?.let { file ->
+            return buildFromFile(file, valid.filter { !it.fromFile }, durationMs)
+        }
         val ref = valid.maxBy { it.lengthMs }
         val aligned = valid.map { if (it === ref) it else it.shifted(bestShift(ref, it)) }
 
@@ -136,59 +146,10 @@ object MapBuilder {
         }
         val agreement = if (wSum > 0) (aSum / wSum).toFloat() else 0f
 
-        // ---- Rejilla de BPM ----
-        var bpm = 0f
-        var offset = 0.0
-        var fit = 0f
         val bpms = aligned.map { it.bpm }.filter { it > 0f }.sorted()
         val bpm0 = if (bpms.isNotEmpty()) bpms[bpms.size / 2] else ioiBpm(consensus)
-        if (bpm0 > 0f && consensus.size >= 8) {
-            var period = 60000.0 / bpm0
-            var sx = 0.0
-            var sy = 0.0
-            for (k in consensus.indices) {
-                val ang = 2 * PI * (consensus[k] % period) / period
-                sx += cos(ang) * outS[k]; sy += sin(ang) * outS[k]
-            }
-            var off = atan2(sy, sx) / (2 * PI) * period
-            repeat(3) {
-                var n = 0
-                var sk = 0.0; var sp = 0.0; var skk = 0.0; var skp = 0.0
-                for (pos in consensus) {
-                    val k = Math.round((pos - off) / period).toDouble()
-                    val resid = pos - (off + k * period)
-                    if (abs(resid) < 0.12 * period) {
-                        n++; sk += k; sp += pos; skk += k * k; skp += k * pos
-                    }
-                }
-                fit = n.toFloat() / consensus.size
-                if (n >= 8) {
-                    val den = n * skk - sk * sk
-                    if (den > 0) {
-                        val b = (n * skp - sk * sp) / den
-                        val a = (sp - b * sk) / n
-                        if (abs(b / period - 1) < 0.03) { period = b; off = a }
-                    }
-                }
-            }
-            bpm = (60000.0 / period).toFloat()
-            offset = ((off % period) + period) % period
-        }
-
-        // ---- Energía por tramo ----
-        val eBins = end / FlashMap.ENERGY_BIN_MS + 1
-        val eSum = DoubleArray(eBins)
-        val eCnt = IntArray(eBins)
-        for (p in aligned) for (k in p.energyMs.indices) {
-            val b = p.energyMs[k] / FlashMap.ENERGY_BIN_MS
-            if (b in 0 until eBins) { eSum[b] += p.energy[k].toDouble(); eCnt[b]++ }
-        }
-        val energy = FloatArray(eBins)
-        var last = 1f
-        for (b in 0 until eBins) {
-            if (eCnt[b] > 0) last = (eSum[b] / eCnt[b]).toFloat()
-            energy[b] = last
-        }
+        val grid = fitGrid(consensus, outS.toFloatArray(), bpm0)
+        val energy = buildEnergy(aligned, end)
 
         val reliable = aligned.size >= 2 && coverage >= MIN_COVERAGE &&
             agreement >= MIN_AGREEMENT && consensus.size >= 16
@@ -198,27 +159,129 @@ object MapBuilder {
             else -> (0.5f * min(1f, coverage / MIN_COVERAGE) + 0.5f * min(1f, agreement / MIN_AGREEMENT)).coerceAtMost(0.99f)
         }
         return FlashMap(
-            consensus, outS.toFloatArray(), bpm, offset, fit, energy,
+            consensus, outS.toFloatArray(), grid.bpm, grid.offset, grid.fit, energy,
             coverage, agreement, aligned.size, reliable, score,
         )
     }
 
+    /**
+     * Mapa desde archivo: los golpes del archivo son la referencia. Las escuchas en vivo
+     * solo sirven para medir el desfase archivo ↔ lo que suena (inicio distinto, latencia).
+     */
+    private fun buildFromFile(file: MapPass, live: List<MapPass>, durationMs: Int): FlashMap {
+        val period = if (file.bpm > 0f) 60000.0 / file.bpm else 470.0
+        val range = min(400, (0.45 * period).toInt())
+        val shifts = live.mapNotNull { p ->
+            val (d, c) = shiftScored(file, p, range)
+            val inOverlap = p.onsetMs.count { it in file.startMs..file.endMs }
+            if (c >= 8 && c >= inOverlap * 0.3) d else null
+        }.sorted()
+        // shiftScored alinea live+d ≈ archivo  →  archivo−d ≈ live
+        val toLive = if (shifts.isEmpty()) 0 else -shifts[shifts.size / 2]
+        val f = file.shifted(toLive)
+        val on = f.onsetMs.sortedArray()
+
+        var wSum = 0.0
+        var aSum = 0.0
+        for (p in live) {
+            val pOn = p.onsetMs.sortedArray()
+            val fOn = on.filter { it in p.startMs..p.endMs }.toIntArray()
+            if (pOn.isEmpty() || fOn.isEmpty()) continue
+            val m = countMatches(pOn, fOn, MATCH_TOL).toDouble()
+            val prec = m / pOn.size
+            val rec = m / fOn.size
+            val f1 = if (prec + rec > 0) 2 * prec * rec / (prec + rec) else 0.0
+            wSum += fOn.size; aSum += f1 * fOn.size
+        }
+        val agreement = if (wSum > 0) (aSum / wSum).toFloat() else 1f
+        val end = max(durationMs, f.endMs)
+        val grid = fitGrid(on, f.strength, if (f.bpm > 0f) f.bpm else ioiBpm(on))
+        return FlashMap(
+            on, f.strength, grid.bpm, grid.offset, grid.fit, buildEnergy(listOf(f), end),
+            coverage = min(1f, f.lengthMs.toFloat() / end), agreement = agreement,
+            passes = live.size + 1, reliable = true, score = 1f,
+            fromFile = true,
+            needsAlignment = live.isEmpty(),
+            fileMismatch = live.isNotEmpty() && (shifts.isEmpty() || agreement < 0.5f),
+        )
+    }
+
+    private class Grid(val bpm: Float, val offset: Double, val fit: Float)
+
+    private fun fitGrid(onsets: IntArray, strength: FloatArray, bpm0: Float): Grid {
+        if (bpm0 <= 0f || onsets.size < 8) return Grid(0f, 0.0, 0f)
+        var period = 60000.0 / bpm0
+        var sx = 0.0
+        var sy = 0.0
+        for (k in onsets.indices) {
+            val ang = 2 * PI * (onsets[k] % period) / period
+            val w = strength.getOrElse(k) { 1f }
+            sx += cos(ang) * w; sy += sin(ang) * w
+        }
+        var off = atan2(sy, sx) / (2 * PI) * period
+        var fit = 0f
+        repeat(3) {
+            var n = 0
+            var sk = 0.0; var sp = 0.0; var skk = 0.0; var skp = 0.0
+            for (pos in onsets) {
+                val k = Math.round((pos - off) / period).toDouble()
+                val resid = pos - (off + k * period)
+                if (abs(resid) < 0.12 * period) {
+                    n++; sk += k; sp += pos; skk += k * k; skp += k * pos
+                }
+            }
+            fit = n.toFloat() / onsets.size
+            if (n >= 8) {
+                val den = n * skk - sk * sk
+                if (den > 0) {
+                    val b = (n * skp - sk * sp) / den
+                    val a = (sp - b * sk) / n
+                    if (abs(b / period - 1) < 0.03) { period = b; off = a }
+                }
+            }
+        }
+        return Grid((60000.0 / period).toFloat(), ((off % period) + period) % period, fit)
+    }
+
+    private fun buildEnergy(passes: List<MapPass>, end: Int): FloatArray {
+        val eBins = end / FlashMap.ENERGY_BIN_MS + 1
+        val eSum = DoubleArray(eBins)
+        val eCnt = IntArray(eBins)
+        for (p in passes) for (k in p.energyMs.indices) {
+            val b = p.energyMs[k] / FlashMap.ENERGY_BIN_MS
+            if (b in 0 until eBins) { eSum[b] += p.energy[k].toDouble(); eCnt[b]++ }
+        }
+        val energy = FloatArray(eBins)
+        var last = 1f
+        for (b in 0 until eBins) {
+            if (eCnt[b] > 0) last = (eSum[b] / eCnt[b]).toFloat()
+            energy[b] = last
+        }
+        return energy
+    }
+
     /** Desplazamiento (ms) que mejor alinea [p] con [ref]. */
     internal fun bestShift(ref: MapPass, p: MapPass): Int {
+        val (d, c) = shiftScored(ref, p, 200)
+        return if (c >= 8) d else 0
+    }
+
+    /** (desplazamiento, coincidencias) que mejor alinea p+d con ref, d en ±range ms. */
+    internal fun shiftScored(ref: MapPass, p: MapPass, range: Int): Pair<Int, Int> {
         val lo = max(ref.startMs, p.startMs)
         val hi = min(ref.endMs, p.endMs)
-        if (hi - lo < 5000) return 0
+        if (hi - lo < 5000) return 0 to 0
         val r = ref.onsetMs.filter { it in lo..hi }.sorted().toIntArray()
-        val base = p.onsetMs.filter { it in lo - 250..hi + 250 }.sorted().toIntArray()
+        val base = p.onsetMs.filter { it in lo - range - 50..hi + range + 50 }.sorted().toIntArray()
         var best = 0
         var bestCount = -1
         val tmp = IntArray(base.size)
-        for (d in -200..200 step 4) {
+        for (d in -range..range step 4) {
             for (k in base.indices) tmp[k] = base[k] + d
             val c = countMatches(tmp, r, 20)
             if (c > bestCount || (c == bestCount && abs(d) < abs(best))) { bestCount = c; best = d }
         }
-        return if (bestCount >= 8) best else 0
+        return best to max(0, bestCount)
     }
 
     internal fun countMatches(a: IntArray, b: IntArray, tol: Int): Int {
