@@ -95,7 +95,7 @@ import com.linternabeat.app.music.SyncMode
 import kotlin.math.roundToInt
 
 @Composable
-fun MusicScreen(modifier: Modifier) {
+fun MusicScreen(modifier: Modifier, onOpenEditor: () -> Unit = {}) {
     val ctx = LocalContext.current
     val engine = AppGraph.music
     val st by engine.state.collectAsStateWithLifecycle()
@@ -172,7 +172,7 @@ fun MusicScreen(modifier: Modifier) {
                 onSave = { AppGraph.nowPlaying.saveBpmForCurrent(it) },
             )
 
-            MapCard(np, mapUi, st, s, library, fileState)
+            MapCard(np, mapUi, st, s, library, fileState, onOpenEditor)
 
             BpmPanel(st, s, flash, beatColor)
 
@@ -288,7 +288,7 @@ private fun BpmPanel(st: MusicState, s: MusicSettings, flash: Boolean, beatColor
                 Text(
                     when {
                         st.manualBpm > 0f -> "BPM manual (tap)"
-                        st.usingMap -> "BPM del mapa guardado"
+                        st.usingMap || st.usingCustom -> "BPM del mapa guardado"
                         !st.running -> "BPM detectado"
                         st.confidence < 0.25f -> "Escuchando… (modo reactivo)"
                         else -> "BPM detectado · confianza ${(st.confidence * 100).roundToInt()}%"
@@ -312,6 +312,7 @@ private fun BpmPanel(st: MusicState, s: MusicSettings, flash: Boolean, beatColor
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AssistChip(onClick = {}, label = { Text("${st.beats} destellos") })
                 if (st.usingMap) AssistChip(onClick = {}, label = { Text("Desde mapa") })
+                if (st.usingCustom) AssistChip(onClick = {}, label = { Text("★ Mapa personalizado") })
                 if (st.recording) AssistChip(onClick = {}, label = { Text("● Grabando intento") })
                 if (st.drop) AssistChip(onClick = {}, label = { Text("DROP · estrobo") })
                 if (st.breakdown && s.mode == SyncMode.AUTO) AssistChip(onClick = {}, label = { Text("Breakdown") })
@@ -470,7 +471,7 @@ private fun ApiKeyCard() {
 @Composable
 private fun MapCard(
     np: NowPlaying?, ui: MapUiState, st: MusicState, s: MusicSettings,
-    library: List<MapSummary>, fileState: FileAnalysis,
+    library: List<MapSummary>, fileState: FileAnalysis, onOpenEditor: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val engine = AppGraph.music
@@ -529,6 +530,23 @@ private fun MapCard(
         if (np != null && st.recording) {
             Text("● Grabando intento…", color = Magenta, style = MaterialTheme.typography.labelMedium)
         }
+        if (ui.customCount > 0) {
+            Spacer(Modifier.height(6.dp))
+            Text("★ Mapa personalizado: ${ui.customCount} flashes (se usa en lugar del automático)",
+                fontWeight = FontWeight.Bold, color = Magenta)
+            if (st.usingCustom) Text("Destellando desde el mapa personalizado.", style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { maps.deleteCustom() }) { Text("Borrar mapa personalizado") }
+        }
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = onOpenEditor, enabled = np != null, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                when {
+                    ui.customCount > 0 -> "Editar mapa personalizado"
+                    ui.passes > 0 -> "Editar / perfeccionar mapa"
+                    else -> "Mapear a mano / editor"
+                }
+            )
+        }
         Spacer(Modifier.height(8.dp))
         val running = fileState is FileAnalysis.Running
         FilledTonalButton(
@@ -577,7 +595,8 @@ private fun MapCard(
                         Text(m.title.ifBlank { "—" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             "${m.artist} · " + (if (m.reliable) "✓ ${fmtBpm(m.bpm)} BPM" else "${(m.score * 100).roundToInt()}%") +
-                                if (m.fromFile) " · archivo" else " · ${m.passes} intentos",
+                                (if (m.fromFile) " · archivo" else " · ${m.passes} intentos") +
+                                (if (m.customCount > 0) " · ★ ${m.customCount}" else ""),
                             style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = if (m.reliable) Neon else MaterialTheme.colorScheme.onSurfaceVariant,
                         )

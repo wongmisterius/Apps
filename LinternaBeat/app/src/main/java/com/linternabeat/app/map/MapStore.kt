@@ -6,12 +6,19 @@ import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 
-data class MapEntry(val meta: TrackMeta, val passes: List<MapPass>, val map: FlashMap?)
+data class MapEntry(
+    val meta: TrackMeta,
+    val passes: List<MapPass>,
+    val map: FlashMap?,
+    /** Mapa personalizado (manual/editado); null si no hay. */
+    val custom: List<CustomFlash>? = null,
+)
 
 data class MapSummary(
     val key: String, val title: String, val artist: String,
     val passes: Int, val score: Float, val reliable: Boolean, val bpm: Float,
     val fromFile: Boolean = false,
+    val customCount: Int = 0,
 )
 
 /** Mapas en archivos JSON (filesDir/maps). Se guardan los intentos crudos y el mapa se recalcula. */
@@ -39,7 +46,19 @@ class MapStore(context: Context) {
         val live = (old.filter { !it.fromFile } + listOfNotNull(pass.takeIf { !it.fromFile }))
             .takeLast(if (file != null) MAX_PASSES - 1 else MAX_PASSES)
         val passes = listOfNotNull(file) + live
-        val entry = MapEntry(meta, passes, MapBuilder.build(passes, meta.durationMs.toInt()))
+        val entry = MapEntry(meta, passes, MapBuilder.build(passes, meta.durationMs.toInt()), load(meta.key)?.custom)
+        save(entry)
+        return entry
+    }
+
+    /** Guarda (o borra con null) el mapa personalizado de la canción. */
+    @Synchronized
+    fun saveCustom(meta: TrackMeta, flashes: List<CustomFlash>?): MapEntry? {
+        val old = load(meta.key)
+        val list = flashes?.takeIf { it.isNotEmpty() }?.sortedBy { it.atMs }
+        if (old == null && list == null) return null
+        val entry = MapEntry(old?.meta ?: meta, old?.passes ?: emptyList(), old?.map, list)
+        if (entry.passes.isEmpty() && list == null) { delete(meta.key); return null }
         save(entry)
         return entry
     }
@@ -56,7 +75,8 @@ class MapStore(context: Context) {
         .onEach { cache[it.meta.key] = it }
         .map { e ->
             MapSummary(e.meta.key, e.meta.title, e.meta.artist, e.passes.size,
-                e.map?.score ?: 0f, e.map?.reliable == true, e.map?.bpm ?: 0f, e.map?.fromFile == true)
+                e.map?.score ?: 0f, e.map?.reliable == true, e.map?.bpm ?: 0f, e.map?.fromFile == true,
+                e.custom?.size ?: 0)
         }
         .sortedWith(compareByDescending<MapSummary> { it.reliable }.thenBy { it.title.lowercase() })
 
@@ -75,6 +95,11 @@ class MapStore(context: Context) {
                         .put("ep", ints(p.energyMs)).put("ev", floats(p.energy)))
                 }
             })
+        e.custom?.let { list ->
+            o.put("custom", JSONArray().apply {
+                list.forEach { put(JSONArray().put(it.atMs).put(it.durMs).put(Math.round(it.level * 100) / 100.0)) }
+            })
+        }
         val f = file(e.meta.key)
         val tmp = File(f.path + ".tmp")
         tmp.writeText(o.toString())
@@ -94,7 +119,13 @@ class MapStore(context: Context) {
                 p.optBoolean("f", false),
             )
         }
-        return MapEntry(meta, passes, MapBuilder.build(passes, meta.durationMs.toInt()))
+        val custom = o.optJSONArray("custom")?.let { a ->
+            (0 until a.length()).map { i ->
+                val f = a.getJSONArray(i)
+                CustomFlash(f.getInt(0), f.getInt(1), f.optDouble(2, 1.0).toFloat())
+            }
+        }
+        return MapEntry(meta, passes, MapBuilder.build(passes, meta.durationMs.toInt()), custom)
     }
 
     private fun ints(a: IntArray) = JSONArray().apply { a.forEach { put(it) } }

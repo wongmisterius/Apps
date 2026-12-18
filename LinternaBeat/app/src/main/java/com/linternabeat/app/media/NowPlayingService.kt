@@ -79,6 +79,9 @@ class MediaSessionTracker(private val context: Context) {
         pick(activeSessions())
     }
 
+    /** Controles del reproductor (play/pausa/buscar) para el editor. */
+    fun transport(): MediaController.TransportControls? = controller?.transportControls
+
     private fun stopInternal() {
         if (started) runCatching { msm.removeOnActiveSessionsChangedListener(sessionsListener) }
         started = false

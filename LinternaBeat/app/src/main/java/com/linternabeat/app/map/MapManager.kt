@@ -24,6 +24,18 @@ data class MapUiState(
     val fromFile: Boolean = false,
     val needsAlignment: Boolean = false,
     val fileMismatch: Boolean = false,
+    val customCount: Int = 0,
+)
+
+/** Datos para abrir el editor de la canción actual. */
+class EditorSeed(
+    val meta: TrackMeta,
+    val flashes: List<CustomFlash>,
+    /** true si ya era un mapa personalizado; false si se generó desde el automático. */
+    val wasCustom: Boolean,
+    val bpm: Float,
+    val beatOffsetMs: Double,
+    val energy: FloatArray,
 )
 
 sealed interface FileAnalysis {
@@ -64,6 +76,7 @@ class MapManager(
             currentMeta = meta
             if (_file.value !is FileAnalysis.Running) _file.value = FileAnalysis.Idle
             engine.setMap(meta?.key, null)
+            engine.setCustom(meta?.key, null)
             _current.value = MapUiState(key = meta?.key)
             if (meta != null) scope.launch(Dispatchers.IO) {
                 val e = store.load(meta.key)
@@ -83,6 +96,7 @@ class MapManager(
     private fun publish(e: MapEntry?, justSaved: Boolean) {
         val m = e?.map
         engine.setMap(e?.meta?.key, m)
+        engine.setCustom(e?.meta?.key, e?.custom?.let { CustomMap(it) })
         _current.value = MapUiState(
             key = currentKey,
             passes = e?.passes?.size ?: 0,
@@ -96,8 +110,35 @@ class MapManager(
             fromFile = m?.fromFile == true,
             needsAlignment = m?.needsAlignment == true,
             fileMismatch = m?.fileMismatch == true,
+            customCount = e?.custom?.size ?: 0,
         )
     }
+
+    /**
+     * Prepara el editor: mapa personalizado si existe; si no, los golpes del mapa automático
+     * (aunque no sea confiable todavía); si no hay nada, vacío para mapear a mano.
+     */
+    fun editorSeed(defaultDurMs: Int): EditorSeed? {
+        val meta = currentMeta ?: return null
+        val e = store.load(meta.key)
+        val m = e?.map
+        val flashes = e?.custom ?: m?.let { map ->
+            map.onsetMs.indices.map { i ->
+                CustomFlash(map.onsetMs[i], defaultDurMs, (0.35f + 0.65f * map.strength[i]).coerceIn(0.05f, 1f))
+            }
+        } ?: emptyList()
+        return EditorSeed(meta, flashes, e?.custom != null, m?.bpm ?: 0f, m?.beatOffsetMs ?: 0.0, m?.energy ?: FloatArray(0))
+    }
+
+    fun saveCustom(meta: TrackMeta, flashes: List<CustomFlash>?) {
+        scope.launch(Dispatchers.IO) {
+            val e = store.saveCustom(meta, flashes)
+            if (meta.key == currentKey) publish(e, justSaved = true)
+            refreshLibrary()
+        }
+    }
+
+    fun deleteCustom() = currentMeta?.let { saveCustom(it, null) }
 
     /** Analiza un archivo de audio y lo guarda como mapa de la canción que suena ahora. */
     fun analyzeFile(context: Context, uri: Uri) {

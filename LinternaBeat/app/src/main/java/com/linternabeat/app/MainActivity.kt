@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.padding
 import com.linternabeat.app.ui.FlashlightScreen
 import com.linternabeat.app.ui.LinternaTheme
+import com.linternabeat.app.ui.MapEditorScreen
 import com.linternabeat.app.ui.MusicScreen
 import com.linternabeat.app.ui.ScreenLight
 
@@ -39,6 +40,12 @@ class MainActivity : ComponentActivity() {
 private fun AppRoot() {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var screenLight by remember { mutableStateOf<Color?>(null) }
+    var editor by rememberSaveable { mutableStateOf(false) }
+
+    if (editor) {
+        MapEditorScreen(onClose = { editor = false })
+        return
+    }
 
     screenLight?.let { color ->
         ScreenLight(color, onColor = { screenLight = it }, onClose = { screenLight = null })
@@ -61,7 +68,7 @@ private fun AppRoot() {
     ) { pad ->
         when (tab) {
             0 -> FlashlightScreen(Modifier.padding(pad), onScreenLight = { screenLight = it })
-            else -> MusicScreen(Modifier.padding(pad))
+            else -> MusicScreen(Modifier.padding(pad), onOpenEditor = { editor = true })
         }
     }
 }

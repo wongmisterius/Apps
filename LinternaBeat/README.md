@@ -31,6 +31,15 @@ afinada para techno / electrónica 4x4. Kotlin + Jetpack Compose, minSdk 26, tar
 - Con un mapa confiable los destellos salen del mapa + posición de reproducción (sin detección, sin retraso, anticipa drops) y se deja de grabar.
 - Lista de mapas guardados con opción de borrar/rehacer. Archivos JSON en el almacenamiento interno de la app.
 
+**Mapear desde archivo**
+- Botón "Mapear desde archivo": decodifica MP3/WAV/FLAC/AAC con `MediaCodec` y analiza la canción completa en segundos. El mapa queda confiable al instante.
+- La primera escucha en Spotify mide el desfase entre archivo y lo que suena (inicio distinto, latencia de parlante) y lo corrige; avisa si parece otra versión (edit/extended).
+
+**Mapa personalizado y editor**
+- *Grabar a mano*: con la canción sonando, mantén pulsado el botón mientras quieras luz; cada pulsación es un flash con inicio y duración.
+- Editor con línea de tiempo: mover flashes arrastrando, cambiar duración arrastrando el borde, insertar (mantener pulsado), eliminar, intensidad por flash, ajuste a ¼ de beat, deshacer, desplazar todo el mapa, zoom, seguir el cabezal, saltar en Spotify tocando la regla, vista previa con la linterna.
+- Se puede partir de un mapa automático para perfeccionarlo. El mapa personalizado tiene prioridad sobre el automático.
+
 **Spotify**
 - Lee la canción, artista, carátula y estado (play/pausa) vía `MediaSession` (requiere *acceso a notificaciones*). Prioriza Spotify sobre otros reproductores.
 - Pausa los destellos cuando Spotify se pausa.
