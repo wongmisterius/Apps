@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minas y Comodines</title>
+<meta name="claude:search" content="Minas y Comodines es un buscaminas roguelike de cartas: despejás tableros para sumar Fichas × Mult y alcanzar un objetivo de puntos, y entre tableros comprás comodines y herramientas en una tienda. Ocho rondas con tableros cada vez más grandes y jefes con reglas especiales. Mesa de paño verde, casillas tipo ficha y cartas de comodín, estilo juego de casino.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--felt:#1b5a43;--felt2:#134232;--felt3:#0d3125;--ink:#f6f0e1;--soft:#b9d4c6;--tile:#3f9470;--tile2:#2f7556;--open:#efe5cf;--open2:#d9ccaf;--chips:#2f86e8;--mult:#e5473b;--gold:#f3c34a;--bad:#e5473b}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--felt3);color:var(--ink);font:16px/1.45 Rubik,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:radial-gradient(120% 90% at 50% 30%,var(--felt) 0%,var(--felt2) 55%,var(--felt3) 100%)}
+button{font:inherit;color:inherit;cursor:pointer;border:0;border-radius:10px;min-height:44px;padding:0 16px;font-weight:800;letter-spacing:.01em}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+button:disabled{opacity:.45;cursor:not-allowed}
+.btn{background:var(--gold);color:#3a2600;box-shadow:0 4px 0 #a8801f}
+.btn:active:not(:disabled){transform:translateY(3px);box-shadow:0 1px 0 #a8801f}
+.btn.red{background:var(--mult);color:#fff;box-shadow:0 4px 0 #9a2a22}
+.btn.blue{background:var(--chips);color:#fff;box-shadow:0 4px 0 #1d5aa3}
+.btn.ghost{background:#0003;color:var(--ink);box-shadow:none;border:2px solid #fff3}
+h1,h2,.disp{font-family:Bungee,Rubik,sans-serif;font-weight:400;line-height:1.05;margin:0}
+.wrap{max-width:1240px;margin:0 auto;padding:12px 16px 24px;display:grid;grid-template-columns:300px minmax(0,1fr);gap:16px;min-height:100%}
+@media(max-width:860px){.wrap{grid-template-columns:minmax(0,1fr);padding:10px 10px 20px;gap:10px}}
+
+/* Panel lateral */
+.side{display:flex;flex-direction:column;gap:10px}
+.logo{display:flex;align-items:center;gap:10px}
+.logo h1{font-size:26px;color:var(--gold);text-shadow:0 3px 0 #0006}
+.logo small{display:block;font-size:13px;color:var(--soft)}
+.card{background:#0b2a20cc;border:2px solid #ffffff14;border-radius:14px;padding:12px}
+.blind h2{font-size:20px}
+.blind .boss{color:#ffb3ab;font-size:14px;margin-top:4px}
+.tgt{display:flex;justify-content:space-between;align-items:baseline;margin-top:8px;font-size:14px;color:var(--soft)}
+.tgt b{font-family:Bungee;font-size:22px;color:var(--ink);font-weight:400}
+.bar{height:10px;border-radius:6px;background:#0005;margin-top:8px;overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--gold),#ffe28a);width:0;transition:width .5s}
+.calc{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px;text-align:center}
+.calc span{font-family:Bungee;font-size:24px;padding:8px 4px;border-radius:10px}
+.calc .c{background:var(--chips)}.calc .m{background:var(--mult)}
+.calc .x{font-family:Bungee;font-size:20px;color:var(--soft)}
+.total{text-align:center;font-family:Bungee;font-size:30px;margin-top:6px;min-height:36px}
+.log{display:flex;flex-wrap:wrap;gap:4px;min-height:26px;margin-top:6px;justify-content:center}
+.log em{font-style:normal;font-size:13px;background:#0005;border-radius:6px;padding:2px 7px}
+.log em.mc{color:#ffb3ab}.log em.cc{color:#a9d0ff}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;text-align:center}
+.stats div{background:#0004;border-radius:10px;padding:6px 2px}
+.stats b{display:block;font-family:Bungee;font-size:20px;font-weight:400}
+.stats small{font-size:13px;color:var(--soft)}
+.stats .money b{color:var(--gold)}.stats .hp b{color:#ff8a80}
+@media(max-width:860px){.side{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.logo{grid-column:1/-1}.logo h1{font-size:20px}.stats{grid-column:1/-1}.calc span{font-size:18px}.total{font-size:24px}.blind h2{font-size:16px}}
+
+/* Zona principal */
+.main{display:flex;flex-direction:column;gap:12px}
+.row{display:flex;gap:8px;align-items:stretch;flex-wrap:wrap}
+.slots{display:flex;gap:8px;flex-wrap:wrap;min-height:126px;align-items:flex-start}
+.slotlabel{font-size:13px;color:var(--soft);margin-bottom:4px}
+.jk{position:relative;width:96px;height:126px;border-radius:10px;background:var(--rc);color:#1c1306;padding:6px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 4px 0 #0006,inset 0 0 0 3px #fff6;cursor:pointer;text-align:left;transition:transform .15s}
+.jk:hover{transform:translateY(-4px) rotate(-1deg)}
+.jk .mono{font-family:Bungee;font-size:34px;text-align:center;color:#fff;text-shadow:0 3px 0 #0004;line-height:1}
+.jk .nm{font-weight:800;font-size:13px;line-height:1.1}
+.jk .pr{position:absolute;top:-8px;right:-6px;background:var(--gold);color:#3a2600;font-weight:800;font-size:13px;border-radius:8px;padding:1px 6px}
+.jk.off{filter:grayscale(1) brightness(.6)}
+.jk.pop{animation:pop .45s}
+@keyframes pop{40%{transform:scale(1.12) rotate(3deg)}}
+.r1{--rc:#7cb8f0}.r2{--rc:#86d39a}.r3{--rc:#f08a7c}
+.tl{--rc:#e8c26b;width:84px;height:110px}
+.empty{width:96px;height:126px;border-radius:10px;border:2px dashed #ffffff26}
+.empty.tl{width:84px;height:110px;background:none}
+
+.board{align-self:center;display:grid;gap:3px;padding:10px;border-radius:16px;background:#0a2219;box-shadow:inset 0 0 0 2px #ffffff12,0 10px 30px #0006;touch-action:manipulation;user-select:none;-webkit-user-select:none;width:min(100%,640px)}
+.cell{aspect-ratio:1;border-radius:max(3px,18%);background:var(--tile);box-shadow:inset 0 -3px 0 var(--tile2),inset 0 2px 0 #ffffff30;display:grid;place-items:center;font-family:Bungee;font-size:clamp(11px,3.4vw,20px);cursor:pointer;padding:0;min-height:0;color:#222;position:relative}
+.cell:hover:not(.o){background:#4ca67f}
+.cell.o{background:var(--open);box-shadow:inset 0 0 0 1px var(--open2);cursor:default}
+.cell.o.z{background:#e4d8bd}
+.cell.f::after{content:"";width:46%;height:52%;background:linear-gradient(var(--mult),var(--mult)) 20% 0/62% 55% no-repeat,linear-gradient(#222,#222) 18% 0/10% 100% no-repeat}
+.cell.mine{background:#2a1512;box-shadow:none}
+.cell.mine::after{content:"";width:52%;height:52%;border-radius:50%;background:radial-gradient(circle at 35% 35%,#777,#111 60%);box-shadow:0 0 0 3px #e5473b88}
+.cell.boom{animation:boom .5s}
+@keyframes boom{0%{background:#ffda6b;transform:scale(1.3)}}
+.cell.new{animation:rise .35s backwards}
+@keyframes rise{from{transform:scale(.6);opacity:.2}}
+.cell.aim{outline:3px solid var(--gold);outline-offset:-3px}
+.n1{color:#1f5fc4}.n2{color:#23843d}.n3{color:#c8322a}.n4{color:#5b2ca0}.n5{color:#8a2318}.n6{color:#127a7a}.n7{color:#111}.n8{color:#666}.nq{color:#999}
+.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ctrl{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.ctrl .on{background:var(--mult);color:#fff;box-shadow:0 4px 0 #9a2a22}
+.hint{font-size:13px;color:var(--soft);text-align:center}
+
+/* Modales */
+.ov{position:fixed;inset:0;background:#04140ecc;display:grid;place-items:center;padding:16px;z-index:10;overflow:auto}
+.ov[hidden]{display:none}
+.modal{background:var(--felt2);border:2px solid #ffffff1f;border-radius:20px;padding:22px;width:min(640px,100%);box-shadow:0 20px 60px #000a;text-align:center}
+.modal h2{font-size:clamp(26px,6vw,40px);color:var(--gold);text-shadow:0 3px 0 #0006}
+.modal p{color:var(--soft);margin:10px 0}
+.blinds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:16px 0}
+.bl{background:#0004;border-radius:14px;padding:12px 8px;border:2px solid transparent}
+.bl.cur{border-color:var(--gold);background:#0007}
+.bl.done{opacity:.4}
+.bl .disp{font-size:15px}
+.bl b{display:block;font-family:Bungee;font-weight:400;font-size:22px;margin:6px 0}
+.bl small{display:block;font-size:13px;color:var(--soft)}
+.bl .bz{color:#ffb3ab}
+.lines{text-align:left;margin:14px auto;max-width:360px}
+.lines div{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed #fff2}
+.lines b{color:var(--gold)}
+.shopgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:14px;margin:14px 0}
+.item{display:flex;flex-direction:column;align-items:center;gap:6px}
+.item .ds{flex:1}
+.item .jk{cursor:default}
+.item .ds{font-size:13px;color:var(--soft);min-height:54px}
+.item button{width:100%}
+.sold{opacity:.35;pointer-events:none}
+.mymoney{font-family:Bungee;color:var(--gold);font-size:22px}
+.tip{position:fixed;z-index:20;max-width:240px;background:#081d15;border:2px solid var(--gold);border-radius:12px;padding:10px 12px;font-size:14px;pointer-events:none}
+.tip b{display:block;font-size:15px}
+.tip .act{display:flex;gap:6px;margin-top:8px;pointer-events:auto}
+.tip .act button{min-height:40px;padding:0 10px;font-size:13px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#081d15;border:2px solid var(--gold);border-radius:12px;padding:10px 16px;z-index:30;font-weight:600;transition:opacity .3s}
+.toast[hidden]{display:block;opacity:0;pointer-events:none}
+.help{text-align:left;font-size:15px;color:var(--ink)}
+.help li{margin:6px 0}
+@media(max-width:600px){.slots{min-height:90px}.jk,.empty{width:66px;height:88px;padding:5px}.jk.tl,.empty.tl{width:66px;height:88px}.jk .mono{font-size:24px}.jk .nm{font-size:11px}.shopgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.modal{padding:16px}.blinds{gap:6px}.bl b{font-size:18px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <aside class="side">
+    <div class="logo"><div><h1>Minas y Comodines</h1><small>Buscaminas roguelike</small></div></div>
+    <div class="card blind" id="blindBox"></div>
+    <div class="card">
+      <div class="calc"><span class="c" id="chips">0</span><span class="x">×</span><span class="m" id="mult">0</span></div>
+      <div class="total" id="total"></div>
+      <div class="log" id="log"></div>
+    </div>
+    <div class="stats" id="stats"></div>
+  </aside>
+  <main class="main">
+    <div>
+      <div class="slotlabel" id="jkLabel">Comodines</div>
+      <div class="slots" id="jokers"></div>
+    </div>
+    <div class="board" id="board"></div>
+    <div class="ctrl">
+      <button class="btn ghost" id="flagBtn">Modo bandera: no</button>
+      <button class="btn ghost" id="helpBtn">Cómo se juega</button>
+    </div>
+    <div class="hint">Clic: revelar · Clic derecho o mantener: bandera · Clic en un número con sus banderas completas: revela vecinos</div>
+    <div>
+      <div class="slotlabel">Herramientas</div>
+      <div class="tools" id="tools"></div>
+    </div>
+  </main>
+</div>
+<div class="ov" id="ov" hidden><div class="modal" id="modal"></div></div>
+<div class="tip" id="tip" hidden></div>
+<div class="toast" id="toast" hidden></div>
+<script src="js/engine.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
