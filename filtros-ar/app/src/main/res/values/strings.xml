@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Filtros AR</string>
+    <string name="filtro_normal">Normal</string>
+    <string name="filtro_meep">Meep</string>
+    <string name="buscando">Apunta a una cara 🙂 🐱 🐶</string>
+    <string name="cargando">Cargando detección de mascotas…</string>
+    <string name="sin_permiso">La cámara es necesaria para usar los filtros. Toca para dar permiso.</string>
+    <string name="error_camara">No se pudo abrir la cámara</string>
+    <string name="error_mascotas">La detección de mascotas no está disponible en este equipo</string>
+    <string name="foto_guardada">Foto guardada en Imágenes/FiltrosAR</string>
+    <string name="error_foto">No se pudo guardar la foto</string>
+    <string name="tomar_foto">Tomar foto</string>
+    <string name="cambiar_camara">Cambiar cámara</string>
+</resources>

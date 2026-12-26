@@ -1,0 +1,8 @@
+.gradle/
+.idea/
+.kotlin/
+build/
+local.properties
+*.apk
+# Los descarga la tarea descargarModelos
+app/src/main/assets/
